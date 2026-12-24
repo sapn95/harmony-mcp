@@ -330,10 +330,17 @@ async function openHub() {
   };
   // Silence for this long is as close to "accepted" as the protocol gets. Polled,
   // because a refusal is recorded by the message handler, not handed over.
+  //
+  // A socket that closes inside the window ends the wait as well, and that is
+  // not silence: nobody was left to object. It used to come back as the same
+  // empty list, so a keypress written into a connection the hub had already
+  // dropped was reported as emitted. Why the wait ended is therefore part of
+  // the answer: `lost` is the reason the socket closed, or null when the window
+  // simply ran out.
   const objections = async ms => {
     const until = Date.now() + ms;
     for (;;) {
-      if (refused.length || closed || Date.now() >= until) return refused.slice();
+      if (refused.length || closed || Date.now() >= until) return { refused: refused.slice(), lost: closed };
       await new Promise(r => { setTimeout(r, 20).unref?.(); });
     }
   };
@@ -732,13 +739,21 @@ server.setRequestHandler(CallToolRequestSchema, async req => {
         await hub.drain();
         // The one thing the hub does say about a keypress is no. Heard, it is
         // reported as what it is rather than as a code that went out.
-        const [no] = await hub.objections(REFUSAL_WINDOW_MS);
+        const { refused: [no], lost } = await hub.objections(REFUSAL_WINDOW_MS);
         if (no) {
           return text({
             emitted: false, command, device: device.label,
             error: `Hub lehnt ab (${no.code}): ${excerpt(no.msg, 160)}`,
             ...(String(no.code) === '401' ? { hint: BT_UNPAIRED } : {}),
           });
+        }
+        // The connection went away while the hub could still have said no.
+        // Neither answer is known then: the frames may never have arrived, or
+        // the code went out and only the socket died. It is an error and not
+        // `emitted: false`, because a caller told "not sent" sends again, and a
+        // toggle sent twice undoes itself.
+        if (lost) {
+          throw new Error(`${lost}, noch bevor die Frist für eine Ablehnung um war. Ob der Hub ${command} an ${device.label} gesendet hat, ist nicht bekannt.`);
         }
         return text({ emitted: { command, device: device.label, repeat, ...(holdMs ? { hold_ms: holdMs } : {}) }, confirmed: false, note: IR_NOT_CONFIRMED });
       });

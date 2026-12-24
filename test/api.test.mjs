@@ -361,6 +361,29 @@ describe('sending a command', () => {
       mock.acceptsKeys();
     }
   });
+
+  test('a keypress into a connection that died is not reported as emitted', async () => {
+    // The hub answers the configuration read and is gone before the keypress
+    // arrives. The wait for a refusal ended at once because the socket closed,
+    // and "nobody objected" used to be read as "the hub sent it".
+    mock.state.presses.length = 0;
+    mock.state.hangUpAfterConfig = true;
+    try {
+      const r = await srv.call('harmony_send_command', { device_id: '20000001', command: 'VolumeUp', repeat: 3 });
+      assert.equal(mock.state.presses.length, 0, 'the fixture received a keypress after it had hung up');
+      assert.equal(r.data.emitted, undefined, `a keypress nobody received was reported as emitted: ${r.raw}`);
+      assert.equal(r.isError, true, r.raw);
+      assert.match(r.raw, /Verbindung(sfehler| geschlossen)/, r.raw);
+      // Unknown, and said so: the same close a moment later would have come
+      // after the code went out, and "not sent" invites sending it again.
+      assert.match(r.raw, /VolumeUp an Example_TV gesendet hat, ist nicht bekannt/, r.raw);
+    } finally {
+      mock.staysOnTheLine();
+    }
+    // And the next call, on a connection of its own, is an ordinary keypress.
+    const again = await srv.call('harmony_send_command', { device_id: '20000001', command: 'VolumeUp' });
+    assert.equal(again.data.emitted?.command, 'VolumeUp', again.raw);
+  });
 });
 
 describe('a hub that misbehaves', () => {

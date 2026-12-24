@@ -121,6 +121,10 @@ export function start({ remoteId = 30000001 } = {}) {
     // getCurrentActivity left unanswered. A real hub does that for a minute
     // after the activity that was running is started again.
     answerCurrent: true,
+    // The connection dropped right after ?config was answered, with no close
+    // frame: a hub that restarts, or a network that goes away, between the
+    // read every tool starts with and the keypress that follows it.
+    hangUpAfterConfig: false,
   };
 
   const srv = createServer((req, res) => {
@@ -189,7 +193,11 @@ export function start({ remoteId = 30000001 } = {}) {
         // inconsistent in exactly that way. A server that compared strictly
         // against one of the two reported every command of the other kind as an
         // error, so both shapes are in the fixtures on purpose.
-        return reply({ cmd, id, code: state.configCode, msg: state.configCode === 200 ? 'OK' : 'nope', data: state.configCode === 200 ? CONFIG() : {} });
+        const answer = { cmd, id, code: state.configCode, msg: state.configCode === 200 ? 'OK' : 'nope', data: state.configCode === 200 ? CONFIG() : {} };
+        // Only once the answer has been handed to the socket, so the client
+        // reads the configuration first and loses the connection second.
+        if (state.hangUpAfterConfig) return ws.send(JSON.stringify(answer), () => { ws.terminate(); });
+        return reply(answer);
       }
       if (cmd === 'proxy.resource?get') {
         // The envelope a real hub answers with: an outer code, and the resource
@@ -276,6 +284,7 @@ export function start({ remoteId = 30000001 } = {}) {
         connectsAgain() { state.refuseUpgrade = false; state.closeOnConnect = false; },
         startsAgain() { state.startErrorCode = null; state.dropStartNotify = false; },
         acceptsKeys() { state.refuseHold = null; },
+        staysOnTheLine() { state.hangUpAfterConfig = false; },
         close() {
           return new Promise(done => {
             for (const c of wss.clients) c.terminate();
