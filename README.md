@@ -4,13 +4,9 @@
 
 Drive a **Logitech Harmony Hub** from an MCP client, over the hub's own local API.
 
-[![npm](https://img.shields.io/npm/v/harmony-mcp?style=flat-square&logo=npm&logoColor=white&label=npm&color=CB3837)](https://www.npmjs.com/package/harmony-mcp)
-&nbsp;
 [![CI](https://img.shields.io/github/actions/workflow/status/sapn95/harmony-mcp/ci.yml?branch=main&style=flat-square&logo=github&logoColor=white&label=CI)](https://github.com/sapn95/harmony-mcp/actions/workflows/ci.yml)
 &nbsp;
-[![node](https://img.shields.io/node/v/harmony-mcp?style=flat-square&logo=nodedotjs&logoColor=white&color=5FA04E)](https://nodejs.org)
-&nbsp;
-[![licence](https://img.shields.io/npm/l/harmony-mcp?style=flat-square&color=4C5B5C)](LICENSE)
+[![licence](https://img.shields.io/github/license/sapn95/harmony-mcp?style=flat-square&color=4C5B5C)](LICENSE)
 
 </div>
 
@@ -33,6 +29,8 @@ git clone https://github.com/sapn95/harmony-mcp.git
 cd harmony-mcp
 npm install
 ```
+
+This server is not on npm. The package called `harmony-mcp` in the registry is another project's: run this one from a checkout, as above, and do not install or `npx` that name expecting this code.
 
 ---
 
@@ -221,6 +219,8 @@ ping -c 3 192.168.1.255 >/dev/null; arp -an
 ---
 
 ## Releasing
+
+Nothing has been released yet, and nothing can be under the current name: `harmony-mcp` on npm belongs to another project, so a `v*` tag would run the gate and then fail at `npm publish`. The package needs a name of its own (a scope, for instance) in `package.json` before the first tag. The rest of this section describes the release as it works once that is settled.
 
 Publishing uses npm Trusted Publishing (OIDC) — there is no npm token anywhere.
 
