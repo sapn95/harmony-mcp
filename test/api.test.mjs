@@ -361,6 +361,49 @@ describe('sending a command', () => {
       mock.acceptsKeys();
     }
   });
+
+  test('a keypress into a connection that died is not reported as emitted', async () => {
+    // The hub answers the configuration read and is gone before the keypress
+    // arrives. The wait for a refusal ended at once because the socket closed,
+    // and "nobody objected" used to be read as "the hub sent it".
+    mock.state.presses.length = 0;
+    mock.state.hangUpAfterConfig = true;
+    try {
+      const r = await srv.call('harmony_send_command', { device_id: '20000001', command: 'VolumeUp', repeat: 3 });
+      assert.equal(mock.state.presses.length, 0, 'the fixture received a keypress after it had hung up');
+      assert.equal(r.data.emitted, undefined, `a keypress nobody received was reported as emitted: ${r.raw}`);
+      assert.equal(r.isError, true, r.raw);
+      assert.match(r.raw, /Verbindung(sfehler| geschlossen)/, r.raw);
+      // Unknown, and said so: the same close a moment later would have come
+      // after the code went out, and "not sent" invites sending it again.
+      assert.match(r.raw, /VolumeUp an Example_TV gesendet hat, ist nicht bekannt/, r.raw);
+    } finally {
+      mock.staysOnTheLine();
+    }
+    // And the next call, on a connection of its own, is an ordinary keypress.
+    const again = await srv.call('harmony_send_command', { device_id: '20000001', command: 'VolumeUp' });
+    assert.equal(again.data.emitted?.command, 'VolumeUp', again.raw);
+  });
+
+  test('a connection lost while a key is held or repeated says as much as one lost after the last press', async () => {
+    // Three held presses, and the hub is gone as soon as the first one arrives.
+    // A press is out by then, so the bare reason the socket closed is half an
+    // answer: it reads like "nothing happened, try again".
+    mock.state.presses.length = 0;
+    mock.state.hangUpAfterFrames = 1;
+    try {
+      const r = await srv.call('harmony_send_command', { device_id: '20000001', command: 'Mute', hold_ms: 100, repeat: 3 });
+      // How many of the six frames the fixture still saw is a matter of timing.
+      const seen = mock.state.presses.map(p => p.status);
+      assert.equal(seen[0], 'press', 'the fixture never received the press this test is about');
+      assert.ok(seen.length < 6, `the fixture did not hang up: ${seen}`);
+      assert.equal(r.isError, true, r.raw);
+      assert.match(r.raw, /Verbindung(sfehler| geschlossen)/, r.raw);
+      assert.match(r.raw, /Mute an Example_TV gesendet hat, ist nicht bekannt/, r.raw);
+    } finally {
+      mock.staysOnTheLine();
+    }
+  });
 });
 
 describe('a hub that misbehaves', () => {
