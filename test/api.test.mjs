@@ -384,6 +384,23 @@ describe('sending a command', () => {
     const again = await srv.call('harmony_send_command', { device_id: '20000001', command: 'VolumeUp' });
     assert.equal(again.data.emitted?.command, 'VolumeUp', again.raw);
   });
+
+  test('a connection lost between two presses says as much as one lost after the last', async () => {
+    // Three held presses, and the hub is gone once the first of them is
+    // complete. A press is out by then, so the bare reason the socket closed is
+    // half an answer: it reads like "nothing happened, try again".
+    mock.state.presses.length = 0;
+    mock.state.hangUpAfterFrames = 2;
+    try {
+      const r = await srv.call('harmony_send_command', { device_id: '20000001', command: 'Mute', hold_ms: 100, repeat: 3 });
+      assert.deepEqual(mock.state.presses.map(p => p.status), ['press', 'release'], 'the fixture did not hang up where this test needs it to');
+      assert.equal(r.isError, true, r.raw);
+      assert.match(r.raw, /Verbindung(sfehler| geschlossen)/, r.raw);
+      assert.match(r.raw, /Mute an Example_TV gesendet hat, ist nicht bekannt/, r.raw);
+    } finally {
+      mock.staysOnTheLine();
+    }
+  });
 });
 
 describe('a hub that misbehaves', () => {

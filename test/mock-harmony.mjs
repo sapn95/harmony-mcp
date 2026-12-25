@@ -122,9 +122,11 @@ export function start({ remoteId = 30000001 } = {}) {
     // after the activity that was running is started again.
     answerCurrent: true,
     // The connection dropped right after ?config was answered, with no close
-    // frame: a hub that restarts, or a network that goes away, between the
-    // read every tool starts with and the keypress that follows it.
+    // frame: a hub that restarts between the read every tool starts with and
+    // the keypress that follows it.
     hangUpAfterConfig: false,
+    // The same, once this many press and release frames have arrived.
+    hangUpAfterFrames: null,
   };
 
   const srv = createServer((req, res) => {
@@ -259,6 +261,7 @@ export function start({ remoteId = 30000001 } = {}) {
         // command the device does not have, 401 for a Bluetooth device it is not
         // paired with. Both observed on a real hub.
         if (state.refuseHold) return reply({ cmd, id, code: state.refuseHold.code, msg: state.refuseHold.msg });
+        if (state.hangUpAfterFrames === state.presses.length) return ws.terminate();
         if (!commandsOn(action.deviceId).includes(action.command)) {
           return reply({ cmd, id, code: 566, msg: `Command not found for device id:${action.deviceId}` });
         }
@@ -284,7 +287,7 @@ export function start({ remoteId = 30000001 } = {}) {
         connectsAgain() { state.refuseUpgrade = false; state.closeOnConnect = false; },
         startsAgain() { state.startErrorCode = null; state.dropStartNotify = false; },
         acceptsKeys() { state.refuseHold = null; },
-        staysOnTheLine() { state.hangUpAfterConfig = false; },
+        staysOnTheLine() { state.hangUpAfterConfig = false; state.hangUpAfterFrames = null; },
         close() {
           return new Promise(done => {
             for (const c of wss.clients) c.terminate();

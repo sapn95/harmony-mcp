@@ -727,16 +727,28 @@ server.setRequestHandler(CallToolRequestSchema, async req => {
         const action = JSON.stringify({ command, type: 'IRCommand', deviceId: did });
         // send, not request: an accepted holdAction is never answered. See the
         // note on send() — awaiting it burned the full timeout per keypress.
-        for (let i = 0; i < repeat; i++) {
-          hub.send(`${ENGINE}?holdAction`, { status: 'press', timestamp: '0', verb: 'render', action });
-          // A tap is press-then-release with nothing in between; a hold is the
-          // same pair with the gap the caller asked for. The release is not
-          // optional — without it the hub keeps the virtual button down and the
-          // next command to that device is swallowed.
-          if (holdMs > 0) await new Promise(r => { setTimeout(r, holdMs).unref?.(); });
-          hub.send(`${ENGINE}?holdAction`, { status: 'release', timestamp: String(holdMs), verb: 'render', action });
+        let pressed = false;
+        let cut = null;
+        try {
+          for (let i = 0; i < repeat; i++) {
+            hub.send(`${ENGINE}?holdAction`, { status: 'press', timestamp: '0', verb: 'render', action });
+            pressed = true;
+            // A tap is press-then-release with nothing in between; a hold is the
+            // same pair with the gap the caller asked for. The release is not
+            // optional — without it the hub keeps the virtual button down and the
+            // next command to that device is swallowed.
+            if (holdMs > 0) await new Promise(r => { setTimeout(r, holdMs).unref?.(); });
+            hub.send(`${ENGINE}?holdAction`, { status: 'release', timestamp: String(holdMs), verb: 'render', action });
+          }
+          await hub.drain();
+        } catch (e) {
+          // send() refuses a socket that has closed. Before the first press that
+          // is the whole story: nothing went out. After it, a press is out there
+          // and what became of it is the same open question as below, so it is
+          // answered there, and a refusal that did arrive is still heard first.
+          if (!pressed) throw e;
+          cut = e.message;
         }
-        await hub.drain();
         // The one thing the hub does say about a keypress is no. Heard, it is
         // reported as what it is rather than as a code that went out.
         const { refused: [no], lost } = await hub.objections(REFUSAL_WINDOW_MS);
@@ -747,13 +759,14 @@ server.setRequestHandler(CallToolRequestSchema, async req => {
             ...(String(no.code) === '401' ? { hint: BT_UNPAIRED } : {}),
           });
         }
-        // The connection went away while the hub could still have said no.
-        // Neither answer is known then: the frames may never have arrived, or
-        // the code went out and only the socket died. It is an error and not
-        // `emitted: false`, because a caller told "not sent" sends again, and a
-        // toggle sent twice undoes itself.
-        if (lost) {
-          throw new Error(`${lost}, noch bevor die Frist für eine Ablehnung um war. Ob der Hub ${command} an ${device.label} gesendet hat, ist nicht bekannt.`);
+        // The connection went away between two presses, or while the hub could
+        // still have said no. Neither answer is known then: the frames may never
+        // have arrived, or the code went out and only the socket died. It is an
+        // error and not `emitted: false`, because a caller told "not sent" sends
+        // again, and a toggle sent twice undoes itself.
+        const gone = cut ?? lost;
+        if (gone) {
+          throw new Error(`${gone}, noch bevor die Frist für eine Ablehnung um war. Ob und wie oft der Hub ${command} an ${device.label} gesendet hat, ist nicht bekannt.`);
         }
         return text({ emitted: { command, device: device.label, repeat, ...(holdMs ? { hold_ms: holdMs } : {}) }, confirmed: false, note: IR_NOT_CONFIRMED });
       });
